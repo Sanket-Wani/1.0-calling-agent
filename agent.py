@@ -257,9 +257,9 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             room_input_options=RoomInputOptions(noise_cancellation=noise_cancellation.BVCTelephony()),
         )
 
-    # ── Start session IMMEDIATELY (opens Gemini WS, publishes audio track) ──
-    # Then dial in parallel. By the time the phone is answered, the WS is
-    # already connected and SETUP-complete — first audio comes in <1s.
+    # ── Dial + session.start() IN PARALLEL ──────────────────────────────────
+    # Dial takes 5-15s of ringing; session.start() opens Gemini WS in 1-3s.
+    # Running in parallel means zero added latency AND session is warm on pickup.
     import time as _time
     if phone_number:
         trunk_id = os.getenv("OUTBOUND_TRUNK_ID")
@@ -268,13 +268,14 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             ctx.shutdown()
             return
 
-        _t0 = _time.monotonic()
-        await session.start(**_session_kwargs)
-        await _log("info", f"Session started (Gemini WS open) in {(_time.monotonic()-_t0)*1000:.0f}ms — now dialing {phone_number}")
+        _t_start = _time.monotonic()
+        await _log("info", f"Dialing {phone_number} + opening Gemini WS in parallel")
 
-        _t_dial = _time.monotonic()
-        try:
-            await ctx.api.sip.create_sip_participant(
+        _session_ready = asyncio.Event()
+        _session_err: dict = {}
+
+        async def _dial():
+            return await ctx.api.sip.create_sip_participant(
                 api.CreateSIPParticipantRequest(
                     room_name=ctx.room.name,
                     sip_trunk_id=trunk_id,
@@ -283,37 +284,79 @@ async def entrypoint(ctx: agents.JobContext) -> None:
                     wait_until_answered=True,
                 )
             )
+
+        async def _warm_session():
+            try:
+                await session.start(**_session_kwargs)
+                _session_ready.set()
+                await _log("info", f"Gemini WS ready in {(_time.monotonic()-_t_start)*1000:.0f}ms")
+            except Exception as e:
+                _session_err["err"] = e
+                _session_ready.set()
+                await _log("error", f"session.start() FAILED: {e}")
+
+        dial_task = asyncio.create_task(_dial())
+        warm_task = asyncio.create_task(_warm_session())
+
+        try:
+            await dial_task
         except Exception as exc:
             await _log("error", f"SIP dial FAILED for {phone_number}: {exc}")
             ctx.shutdown()
             return
         _t_answered = _time.monotonic()
-        await _log("info", f"Call ANSWERED — {phone_number} — ringing took {(_t_answered-_t_dial):.1f}s — firing greeting NOW")
+        await _log("info", f"Call ANSWERED — ringing took {(_t_answered-_t_start):.1f}s")
+
+        # Wait for session to be ready (may already be set) — max 8s
+        try:
+            await asyncio.wait_for(_session_ready.wait(), timeout=8.0)
+        except asyncio.TimeoutError:
+            await _log("error", "Session did not become ready within 8s of pickup")
+
+        if _session_err:
+            # Retry session.start() once on transient failure
+            await _log("warning", "Retrying session.start() after failure…")
+            try:
+                await session.start(**_session_kwargs)
+                await _log("info", "Session retry succeeded")
+            except Exception as e2:
+                await _log("error", f"Session retry also failed: {e2} — call will proceed without AI")
     else:
         await session.start(**_session_kwargs)
         await _log("info", "Agent session started")
         _t_answered = _time.monotonic()
 
-    # ── Greeting kickoff — bypass plugin's generate_reply gate for Gemini 3.1 ─
-    # Gemini 3.1 Live has immutable_chat_context, so we send a raw
-    # LiveClientContent event with turn_complete=True directly to the WS.
-    # The WS is already SETUP-complete (we started session before dialing),
-    # so first audio reaches the phone in ~500ms-1s.
+    # ── Greeting kickoff — use send_realtime_input (the OFFICIAL Gemini 3.1 API) ─
+    # Per Google docs: send_client_content is RESTRICTED to initial history seeding
+    # in Gemini 3.1. Text updates mid-conversation must use send_realtime_input.
+    # https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-live-preview
     if phone_number:
+        rt_sess = None
         try:
-            from google.genai import types as _gt
-            rt_sess = session._activity.realtime_llm_session  # type: ignore[attr-defined]
-            if rt_sess is None:
-                raise RuntimeError("no realtime_llm_session on activity")
-            turns = [_gt.Content(role="user", parts=[_gt.Part(text=".")])]
-            rt_sess._send_client_event(_gt.LiveClientContent(turns=turns, turn_complete=True))
-            await _log("info", f"Greeting trigger sent — total pickup→trigger latency: {(_time.monotonic()-_t_answered)*1000:.0f}ms")
-        except Exception as _gr_exc:
-            await _log("warning", f"LiveClientContent kickoff failed: {_gr_exc}")
+            activity = getattr(session, "_activity", None)
+            if activity is not None:
+                rt_sess = getattr(activity, "realtime_llm_session", None)
+        except Exception:
+            rt_sess = None
+
+        if rt_sess is None:
+            await _log("error", "No realtime session available — cannot trigger greeting. Gemini Live connection failed.")
+        else:
             try:
-                await session.generate_reply(user_input=".")
-            except Exception:
-                pass
+                from google.genai import types as _gt
+                # send_realtime_input(text="...") is the correct Gemini 3.1 Live API
+                # for triggering a model response mid-conversation. The plugin's
+                # _send_client_event serializes whatever proto message we pass.
+                rt_sess._send_client_event(_gt.LiveClientRealtimeInput(text="Please begin the call now with your greeting."))
+                await _log("info", f"Greeting trigger sent via LiveClientRealtimeInput — pickup→trigger latency: {(_time.monotonic()-_t_answered)*1000:.0f}ms")
+            except Exception as _gr_exc:
+                await _log("warning", f"LiveClientRealtimeInput kickoff failed: {_gr_exc} — trying LiveClientContent fallback")
+                try:
+                    turns = [_gt.Content(role="user", parts=[_gt.Part(text=".")])]
+                    rt_sess._send_client_event(_gt.LiveClientContent(turns=turns, turn_complete=True))
+                    await _log("info", "Fallback LiveClientContent sent")
+                except Exception as _fb_exc:
+                    await _log("error", f"Both kickoff methods failed: {_fb_exc}")
 
     # ── Recording — fire-and-forget AFTER greeting (off critical path) ──────
     if phone_number:
