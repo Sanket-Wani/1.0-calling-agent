@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OutboundAI — Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d0d0d; --card:#161616; --card2:#1c1c1c; --border:#252525;
+  --accent:#00ff88; --accent2:#00ccff; --danger:#ff4d4d; --warn:#ffaa00;
+  --muted:#5a5a5a; --text:#e0e0e0; --text2:#aaa;
+  --mono:'Courier New',monospace; --sans:'Segoe UI',system-ui,sans-serif; --r:8px;
+}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;line-height:1.5;font-size:14px}
+header{background:linear-gradient(90deg,#0d0d0d,#161616);border-bottom:1px solid var(--border);padding:18px 28px;display:flex;align-items:center;justify-content:space-between}
+header h1{font-size:20px;font-weight:600;color:var(--accent)}
+header h1 span{color:var(--text2);font-weight:300}
+.status-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);margin-right:6px}
+nav{display:flex;flex-wrap:wrap;gap:4px;background:var(--card);border-bottom:1px solid var(--border);padding:8px 16px;position:sticky;top:0;z-index:10}
+nav button{background:transparent;border:1px solid transparent;color:var(--text2);padding:8px 14px;border-radius:var(--r);cursor:pointer;font-size:13px;font-family:var(--sans);transition:all .15s}
+nav button:hover{color:var(--text);background:var(--card2)}
+nav button.active{background:var(--card2);color:var(--accent);border-color:var(--border)}
+main{padding:24px;max-width:1400px;margin:0 auto}
+.panel{display:none}
+.panel.active{display:block}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:18px}
+.card h2{font-size:16px;margin-bottom:14px;color:var(--accent2);font-weight:600}
+.card h3{font-size:14px;margin:16px 0 10px;color:var(--text);font-weight:600}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.row-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;font-size:12px;color:var(--text2);margin-bottom:4px;font-weight:500}
+input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--border);color:var(--text);padding:9px 12px;border-radius:var(--r);font-family:var(--sans);font-size:13px;outline:none;transition:border .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{font-family:var(--mono);min-height:120px;resize:vertical;line-height:1.5}
+button.btn{background:var(--accent);color:#000;border:none;padding:10px 18px;border-radius:var(--r);cursor:pointer;font-weight:600;font-family:var(--sans);font-size:13px;transition:opacity .15s}
+button.btn:hover{opacity:.85}
+button.btn.secondary{background:var(--card2);color:var(--text);border:1px solid var(--border)}
+button.btn.danger{background:var(--danger);color:#fff}
+button.btn.warn{background:var(--warn);color:#000}
+button.btn:disabled{opacity:.4;cursor:not-allowed}
+.field{margin-bottom:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px}
+.kpi .label{font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px}
+.kpi .val{font-size:28px;font-weight:700;color:var(--accent);margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border)}
+th{background:var(--card2);color:var(--text2);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+tr:hover td{background:var(--card2)}
+.badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+.badge.booked{background:rgba(0,255,136,.15);color:var(--accent)}
+.badge.not_interested{background:rgba(255,77,77,.15);color:var(--danger)}
+.badge.voicemail,.badge.no_answer,.badge.callback_requested{background:rgba(255,170,0,.15);color:var(--warn)}
+.badge.wrong_number{background:rgba(90,90,90,.3);color:var(--muted)}
+.badge.active{background:rgba(0,255,136,.15);color:var(--accent)}
+.badge.paused{background:rgba(255,170,0,.15);color:var(--warn)}
+.badge.completed{background:rgba(0,204,255,.15);color:var(--accent2)}
+.chip{display:inline-block;padding:4px 10px;border-radius:12px;font-size:11px;background:var(--card2);border:1px solid var(--border);color:var(--text2);margin:2px}
+.chip.ok{border-color:var(--accent);color:var(--accent)}
+.chip.miss{border-color:var(--danger);color:var(--danger)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.chart-wrap{background:var(--card2);border:1px solid var(--border);border-radius:var(--r);padding:14px;height:280px;position:relative}
+.chart-wrap canvas{max-height:240px}
+@media(max-width:900px){.charts{grid-template-columns:1fr}.row-2{grid-template-columns:1fr}}
+.toast-wrap{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);padding:12px 16px;border-radius:var(--r);min-width:240px;animation:slidein .2s}
+.toast.err{border-left-color:var(--danger)}
+.toast.warn{border-left-color:var(--warn)}
+@keyframes slidein{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.eye-toggle{position:relative}
+.eye-toggle button{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:transparent;border:none;color:var(--text2);cursor:pointer;font-size:14px}
+.log-line{font-family:var(--mono);font-size:12px;padding:6px 10px;border-bottom:1px solid var(--border);white-space:pre-wrap;word-break:break-word}
+.log-line.error{color:var(--danger)}
+.log-line.warning{color:var(--warn)}
+.log-line.info{color:var(--text2)}
+.log-line .ts{color:var(--muted);margin-right:8px}
+.log-line .src{color:var(--accent2);margin-right:8px}
+.progress{background:var(--card2);height:8px;border-radius:4px;overflow:hidden;margin:8px 0}
+.progress-bar{background:var(--accent);height:100%;transition:width .3s}
+.notes-input{font-size:12px;min-height:auto;padding:6px 8px}
+.error-text{color:var(--danger);font-size:12px;margin-top:4px}
+.flex{display:flex;gap:8px;align-items:center}
+.flex-between{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.muted{color:var(--text2);font-size:12px}
+hr{border:none;border-top:1px solid var(--border);margin:14px 0}
+.tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin:10px 0}
+.tools-grid label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);background:var(--card2);padding:8px 12px;border-radius:var(--r);border:1px solid var(--border);cursor:pointer}
+.tools-grid input[type=checkbox]{width:auto}
+.checkbox-row{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px}
+.checkbox-row input{width:auto}
+.pager{display:flex;gap:8px;align-items:center;margin-top:12px;justify-content:center}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;align-items:center;justify-content:center;padding:20px}
+.modal.show{display:flex}
+.modal-inner{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:24px;max-width:900px;width:100%;max-height:90vh;overflow:auto}
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="status-dot"></span>OutboundAI <span>· Dashboard</span></h1>
+  <div class="muted" id="hdr-cfg">Loading config…</div>
+</header>
+
+<nav id="nav">
+  <button data-tab="stats" class="active">📊 Stats</button>
+  <button data-tab="single">📞 Single Call</button>
+  <button data-tab="batch">📋 Batch Call</button>
+  <button data-tab="campaigns">🚀 Campaigns</button>
+  <button data-tab="agents">🤖 Agents</button>
+  <button data-tab="prompt">✏️ AI Prompt</button>
+  <button data-tab="appointments">📅 Appointments</button>
+  <button data-tab="calls">📝 Call Logs</button>
+  <button data-tab="crm">👥 CRM</button>
+  <button data-tab="settings">⚙️ Settings</button>
+  <button data-tab="logs">📋 Logs</button>
+  <button data-tab="setup">🔧 Setup</button>
+</nav>
+
+<main>
+
+<!-- ─────────────── STATS ─────────────── -->
+<section class="panel active" id="panel-stats">
+  <div class="kpis" id="kpi-grid"></div>
+  <div class="card">
+    <h2>Live Configuration</h2>
+    <div id="live-config"></div>
+  </div>
+  <div class="card">
+    <h2>Analytics</h2>
+    <div class="charts">
+      <div class="chart-wrap"><canvas id="chart-outcomes"></canvas></div>
+      <div class="chart-wrap"><canvas id="chart-timeline"></canvas></div>
+    </div>
+    <div class="charts" style="margin-top:14px;grid-template-columns:1fr">
+      <div class="chart-wrap"><canvas id="chart-duration"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ─────────────── SINGLE CALL ─────────────── -->
+<section class="panel" id="panel-single">
+  <div class="card">
+    <h2>Place a Single Call</h2>
+    <form id="call-form">
+      <div class="row">
+        <div class="field"><label>Phone (E.164, e.g. +91987...)</label><input id="f-phone" required placeholder="+919876543210"/></div>
+        <div class="field"><label>Lead name</label><input id="f-lead" value="there"/></div>
+        <div class="field"><label>Business name</label><input id="f-biz" value="our company"/></div>
+        <div class="field"><label>Service type</label><input id="f-svc" value="our service"/></div>
+        <div class="field"><label>Agent profile</label><select id="f-agent-profile"><option value="">— default —</option></select></div>
+      </div>
+      <div class="checkbox-row"><input type="checkbox" id="f-use-prompt"/><label for="f-use-prompt" style="display:inline">Use custom prompt for this call</label></div>
+      <div class="field" id="f-prompt-wrap" style="display:none"><label>Custom prompt</label><textarea id="f-prompt" rows="6"></textarea></div>
+      <button type="submit" class="btn">📞 Dispatch Call</button>
+      <div id="call-result" class="muted" style="margin-top:10px"></div>
+    </form>
+  </div>
+</section>
+
+<!-- ─────────────── BATCH ─────────────── -->
+<section class="panel" id="panel-batch">
+  <div class="card">
+    <h2>Batch Call (CSV)</h2>
+    <p class="muted">CSV columns: phone,lead_name,business_name,service_type</p>
+    <div class="row">
+      <div class="field"><label>Agent profile</label><select id="bc-agent-profile"><option value="">— default —</option></select></div>
+      <div class="field"><label>Delay between calls (seconds)</label><input type="number" id="bc-delay" value="3" min="1"/></div>
+      <div class="field"><label>CSV file</label><input type="file" id="bc-file" accept=".csv"/></div>
+    </div>
+    <button class="btn secondary" onclick="parseBatchCsv()">Parse CSV</button>
+    <button class="btn" onclick="startBatch()" id="bc-start" disabled>Start Batch</button>
+    <div class="progress" style="display:none" id="bc-progress-wrap"><div class="progress-bar" id="bc-progress" style="width:0%"></div></div>
+    <div class="muted" id="bc-status" style="margin-top:8px"></div>
+    <div id="bc-preview" style="margin-top:12px;max-height:300px;overflow:auto"></div>
+  </div>
+</section>
+
+<!-- ─────────────── CAMPAIGNS ─────────────── -->
+<section class="panel" id="panel-campaigns">
+  <div class="card">
+    <h2>Create Campaign</h2>
+    <div class="row">
+      <div class="field"><label>Campaign name</label><input id="camp-name" placeholder="Q4 Outreach"/></div>
+      <div class="field"><label>Schedule</label><select id="camp-schedule"><option value="once">Run once now</option><option value="daily">Daily</option><option value="weekdays">Weekdays only</option></select></div>
+      <div class="field"><label>Time (HH:MM, scheduled only)</label><input id="camp-time" type="time" value="09:00"/></div>
+      <div class="field"><label>Call delay (seconds)</label><input id="camp-delay" type="number" value="3" min="1"/></div>
+      <div class="field"><label>Agent profile</label><select id="camp-agent-profile"><option value="">— default —</option></select></div>
+      <div class="field"><label>CSV file</label><input type="file" id="camp-file" accept=".csv"/></div>
+    </div>
+    <div class="checkbox-row"><input type="checkbox" id="camp-use-prompt"/><label for="camp-use-prompt" style="display:inline">Custom prompt for this campaign</label></div>
+    <div class="field" id="camp-prompt-wrap" style="display:none"><label>Prompt</label><textarea id="camp-prompt" rows="6"></textarea></div>
+    <button class="btn secondary" onclick="parseCampaignCsv()">Parse CSV</button>
+    <button class="btn" onclick="createCampaign()">🚀 Create Campaign</button>
+    <div class="muted" id="camp-status" style="margin-top:8px"></div>
+    <div id="camp-preview" style="margin-top:12px;max-height:200px;overflow:auto"></div>
+  </div>
+  <div class="card">
+    <div class="flex-between"><h2>All Campaigns</h2><button class="btn secondary" onclick="loadCampaigns()">↻ Refresh</button></div>
+    <div id="camp-list"></div>
+  </div>
+</section>
+
+<!-- ─────────────── AGENTS ─────────────── -->
+<section class="panel" id="panel-agents">
+  <div class="card">
+    <h2>Agent Profile</h2>
+    <input type="hidden" id="ap-id"/>
+    <div class="row">
+      <div class="field"><label>Profile name</label><input id="ap-name" placeholder="Sales Agent — Priya"/></div>
+      <div class="field"><label>Voice</label>
+        <select id="ap-voice">
+          <optgroup label="Female voices">
+            <option value="Aoede">Aoede — warm, expressive ⭐</option>
+            <option value="Achernar">Achernar — soft & clear</option>
+            <option value="Autonoe">Autonoe — natural female</option>
+            <option value="Callirrhoe">Callirrhoe — gentle female</option>
+            <option value="Despina">Despina — bright female</option>
+            <option value="Erinome">Erinome — smooth female</option>
+            <option value="Gacrux">Gacrux — rich female</option>
+            <option value="Kore">Kore — soft, calm</option>
+            <option value="Laomedeia">Laomedeia — light female</option>
+            <option value="Leda">Leda — clear female</option>
+            <option value="Pulcherrima">Pulcherrima — warm female</option>
+            <option value="Sulafat">Sulafat — smooth female</option>
+            <option value="Vindemiatrix">Vindemiatrix — professional female</option>
+            <option value="Zephyr">Zephyr — airy female</option>
+          </optgroup>
+          <optgroup label="Male voices">
+            <option value="Achird">Achird — clear male</option>
+            <option value="Algenib">Algenib — strong male</option>
+            <option value="Algieba">Algieba — rich male</option>
+            <option value="Alnilam">Alnilam — deep male</option>
+            <option value="Charon">Charon — calm, deep</option>
+            <option value="Enceladus">Enceladus — expressive male</option>
+            <option value="Fenrir">Fenrir — confident male</option>
+            <option value="Iapetus">Iapetus — steady male</option>
+            <option value="Orus">Orus — warm male</option>
+            <option value="Perseus">Perseus — clear male</option>
+            <option value="Puck">Puck — bright, energetic</option>
+            <option value="Rasalgethi">Rasalgethi — bold male</option>
+            <option value="Sadachbia">Sadachbia — natural male</option>
+            <option value="Sadaltager">Sadaltager — smooth male</option>
+            <option value="Schedar">Schedar — professional male</option>
+            <option value="Umbriel">Umbriel — deep, calm</option>
+            <option value="Zubenelgenubi">Zubenelgenubi — resonant male</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="field"><label>Model</label>
+        <select id="ap-model">
+          <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview ⭐</option>
+          <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio</option>
+        </select>
+      </div>
+    </div>
+    <div class="field"><label>Enabled tools (JSON array, empty = all)</label>
+      <input id="ap-tools" placeholder='["check_availability","book_appointment","end_call"]' value="[]"/>
+    </div>
+    <div class="field"><label>System prompt (overrides global)</label>
+      <textarea id="ap-prompt" rows="8" placeholder="Leave blank to use global prompt"></textarea>
+    </div>
+    <div class="checkbox-row"><input type="checkbox" id="ap-default"/><label for="ap-default" style="display:inline">Set as default profile</label></div>
+    <button class="btn" onclick="saveAgentProfile()">💾 Save Profile</button>
+    <button class="btn secondary" onclick="resetAgentForm()">Reset Form</button>
+  </div>
+  <div class="card">
+    <div class="flex-between"><h2>All Profiles</h2><button class="btn secondary" onclick="loadAgentProfiles()">↻ Refresh</button></div>
+    <div id="ap-list"></div>
+  </div>
+</section>
+
+<!-- ─────────────── PROMPT ─────────────── -->
+<section class="panel" id="panel-prompt">
+  <div class="card">
+    <h2>Global System Prompt</h2>
+    <p class="muted">Used by default for all calls (can be overridden per call or per agent profile).</p>
+    <textarea id="prompt-text" rows="22"></textarea>
+    <div class="muted" id="prompt-count" style="margin:8px 0"></div>
+    <button class="btn" onclick="savePrompt()">💾 Save Prompt</button>
+    <button class="btn secondary" onclick="resetPrompt()">Reset to Default</button>
+  </div>
+</section>
+
+<!-- ─────────────── APPOINTMENTS ─────────────── -->
+<section class="panel" id="panel-appointments">
+  <div class="card">
+    <div class="flex-between">
+      <h2>Appointments</h2>
+      <div class="flex">
+        <input type="date" id="apt-filter" style="width:auto"/>
+        <button class="btn secondary" onclick="loadAppointments()">↻ Refresh</button>
+      </div>
+    </div>
+    <div id="apt-table"></div>
+  </div>
+</section>
+
+<!-- ─────────────── CALLS ─────────────── -->
+<section class="panel" id="panel-calls">
+  <div class="card">
+    <div class="flex-between"><h2>Call Logs</h2><button class="btn secondary" onclick="loadCalls(callPage)">↻ Refresh</button></div>
+    <div id="calls-table"></div>
+    <div class="pager">
+      <button class="btn secondary" onclick="changePage(-1)">← Prev</button>
+      <span class="muted" id="calls-page">Page 1</span>
+      <button class="btn secondary" onclick="changePage(1)">Next →</button>
+    </div>
+  </div>
+</section>
+
+<!-- ─────────────── CRM ─────────────── -->
+<section class="panel" id="panel-crm">
+  <div class="card">
+    <div class="flex-between"><h2>Contacts</h2><button class="btn secondary" onclick="loadCRM()">↻ Refresh</button></div>
+    <div id="crm-table"></div>
+  </div>
+  <div class="modal" id="crm-modal" onclick="if(event.target===this)closeContactDetail()">
+    <div class="modal-inner">
+      <div class="flex-between"><h2 id="crm-detail-title">Contact</h2><button class="btn secondary" onclick="closeContactDetail()">Close</button></div>
+      <div id="crm-detail"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ─────────────── SETTINGS ─────────────── -->
+<section class="panel" id="panel-settings">
+  <div class="card"><h2>LiveKit Cloud</h2>
+    <div class="row">
+      <div class="field"><label>LIVEKIT_URL</label><input id="s-LIVEKIT_URL"/></div>
+      <div class="field eye-toggle"><label>LIVEKIT_API_KEY <span id="b-LIVEKIT_API_KEY"></span></label><input id="s-LIVEKIT_API_KEY" type="password"/><button type="button" onclick="togglePw('s-LIVEKIT_API_KEY')">👁</button></div>
+      <div class="field eye-toggle"><label>LIVEKIT_API_SECRET <span id="b-LIVEKIT_API_SECRET"></span></label><input id="s-LIVEKIT_API_SECRET" type="password"/><button type="button" onclick="togglePw('s-LIVEKIT_API_SECRET')">👁</button></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['LIVEKIT_URL','LIVEKIT_API_KEY','LIVEKIT_API_SECRET'])">Save LiveKit</button>
+  </div>
+
+  <div class="card"><h2>Google Gemini</h2>
+    <div class="row">
+      <div class="field eye-toggle"><label>GOOGLE_API_KEY <span id="b-GOOGLE_API_KEY"></span></label><input id="s-GOOGLE_API_KEY" type="password"/><button type="button" onclick="togglePw('s-GOOGLE_API_KEY')">👁</button></div>
+      <div class="field"><label>GEMINI_MODEL</label>
+        <select id="s-GEMINI_MODEL">
+          <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview ⭐</option>
+          <option value="gemini-2.5-flash-native-audio-preview-12-2025">gemini-2.5-flash-native-audio</option>
+        </select>
+      </div>
+      <div class="field"><label>GEMINI_TTS_VOICE</label>
+        <select id="s-GEMINI_TTS_VOICE"></select>
+      </div>
+      <div class="field"><label>USE_GEMINI_REALTIME</label><select id="s-USE_GEMINI_REALTIME"><option value="true">true</option><option value="false">false</option></select></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['GOOGLE_API_KEY','GEMINI_MODEL','GEMINI_TTS_VOICE','USE_GEMINI_REALTIME'])">Save Gemini</button>
+  </div>
+
+  <div class="card"><h2>Vobiz SIP</h2>
+    <div class="row">
+      <div class="field"><label>VOBIZ_SIP_DOMAIN</label><input id="s-VOBIZ_SIP_DOMAIN"/></div>
+      <div class="field"><label>VOBIZ_USERNAME</label><input id="s-VOBIZ_USERNAME"/></div>
+      <div class="field eye-toggle"><label>VOBIZ_PASSWORD <span id="b-VOBIZ_PASSWORD"></span></label><input id="s-VOBIZ_PASSWORD" type="password"/><button type="button" onclick="togglePw('s-VOBIZ_PASSWORD')">👁</button></div>
+      <div class="field"><label>VOBIZ_OUTBOUND_NUMBER</label><input id="s-VOBIZ_OUTBOUND_NUMBER" placeholder="+919876543210"/></div>
+      <div class="field"><label>OUTBOUND_TRUNK_ID</label><input id="s-OUTBOUND_TRUNK_ID" placeholder="ST_xxxx"/></div>
+      <div class="field"><label>DEFAULT_TRANSFER_NUMBER</label><input id="s-DEFAULT_TRANSFER_NUMBER"/></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['VOBIZ_SIP_DOMAIN','VOBIZ_USERNAME','VOBIZ_PASSWORD','VOBIZ_OUTBOUND_NUMBER','OUTBOUND_TRUNK_ID','DEFAULT_TRANSFER_NUMBER'])">Save Vobiz</button>
+    <button class="btn warn" onclick="createSIPTrunk()">⚡ Create SIP Trunk in LiveKit</button>
+  </div>
+
+  <div class="card"><h2>Twilio SMS (optional)</h2>
+    <div class="row">
+      <div class="field"><label>TWILIO_ACCOUNT_SID</label><input id="s-TWILIO_ACCOUNT_SID"/></div>
+      <div class="field eye-toggle"><label>TWILIO_AUTH_TOKEN <span id="b-TWILIO_AUTH_TOKEN"></span></label><input id="s-TWILIO_AUTH_TOKEN" type="password"/><button type="button" onclick="togglePw('s-TWILIO_AUTH_TOKEN')">👁</button></div>
+      <div class="field"><label>TWILIO_FROM_NUMBER</label><input id="s-TWILIO_FROM_NUMBER"/></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_FROM_NUMBER'])">Save Twilio</button>
+  </div>
+
+  <div class="card"><h2>S3 Recordings (optional)</h2>
+    <div class="row">
+      <div class="field"><label>S3_ACCESS_KEY_ID</label><input id="s-S3_ACCESS_KEY_ID"/></div>
+      <div class="field eye-toggle"><label>S3_SECRET_ACCESS_KEY <span id="b-S3_SECRET_ACCESS_KEY"></span></label><input id="s-S3_SECRET_ACCESS_KEY" type="password"/><button type="button" onclick="togglePw('s-S3_SECRET_ACCESS_KEY')">👁</button></div>
+      <div class="field"><label>S3_ENDPOINT_URL</label><input id="s-S3_ENDPOINT_URL"/></div>
+      <div class="field"><label>S3_REGION</label><input id="s-S3_REGION"/></div>
+      <div class="field"><label>S3_BUCKET</label><input id="s-S3_BUCKET"/></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY','S3_ENDPOINT_URL','S3_REGION','S3_BUCKET'])">Save S3</button>
+  </div>
+
+  <div class="card"><h2>Cal.com (optional)</h2>
+    <div class="row">
+      <div class="field eye-toggle"><label>CALCOM_API_KEY <span id="b-CALCOM_API_KEY"></span></label><input id="s-CALCOM_API_KEY" type="password"/><button type="button" onclick="togglePw('s-CALCOM_API_KEY')">👁</button></div>
+      <div class="field"><label>CALCOM_EVENT_TYPE_ID</label><input id="s-CALCOM_EVENT_TYPE_ID"/></div>
+      <div class="field"><label>CALCOM_TIMEZONE</label><input id="s-CALCOM_TIMEZONE" value="Asia/Kolkata"/></div>
+    </div>
+    <button class="btn" onclick="saveGroup(['CALCOM_API_KEY','CALCOM_EVENT_TYPE_ID','CALCOM_TIMEZONE'])">Save Cal.com</button>
+  </div>
+
+  <div class="card"><h2>Tool Toggles</h2>
+    <p class="muted">Disable individual tools globally. (Per-profile overrides take priority.)</p>
+    <div class="tools-grid" id="tool-toggles"></div>
+    <button class="btn" onclick="saveToolToggles()">Save Tools</button>
+  </div>
+</section>
+
+<!-- ─────────────── LOGS ─────────────── -->
+<section class="panel" id="panel-logs">
+  <div class="card">
+    <div class="flex-between">
+      <h2>Live Logs</h2>
+      <div class="flex">
+        <select id="lg-level" onchange="loadLogs()" style="width:auto"><option value="">All levels</option><option value="info">Info</option><option value="warning">Warning</option><option value="error">Error</option></select>
+        <select id="lg-source" onchange="loadLogs()" style="width:auto"><option value="">All sources</option><option value="agent">agent</option><option value="server">server</option></select>
+        <button class="btn secondary" id="lg-pause" onclick="toggleLogsPause()">⏸ Pause</button>
+        <button class="btn danger" onclick="clearLogs()">🗑 Clear</button>
+      </div>
+    </div>
+    <div id="logs-list" style="max-height:600px;overflow:auto;background:var(--bg);border-radius:var(--r);padding:8px;margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- ─────────────── SETUP ─────────────── -->
+<section class="panel" id="panel-setup">
+  <div class="card">
+    <h2>One-time Setup</h2>
+    <ol style="padding-left:20px;line-height:2">
+      <li>Run <code>supabase_schema.sql</code> in Supabase Dashboard → SQL Editor</li>
+      <li>Go to <b>⚙️ Settings</b> → fill LiveKit / Gemini / Vobiz keys → Save each group</li>
+      <li>Click <b>⚡ Create SIP Trunk in LiveKit</b> in Vobiz settings</li>
+      <li>Go to <b>✏️ AI Prompt</b> → customise for your business → Save</li>
+      <li>Go to <b>🤖 Agents</b> → create at least one profile</li>
+      <li>Go to <b>📞 Single Call</b> → test with your own number</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h2>Cost Breakdown</h2>
+    <table>
+      <thead><tr><th>Service</th><th>Cost / min</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Vobiz SIP</td><td>₹1.00</td><td>Telephony</td></tr>
+        <tr><td>LiveKit Cloud</td><td>₹0.17</td><td>100k mins free</td></tr>
+        <tr><td>Gemini Live</td><td>₹0.03</td><td>Free tier covers most</td></tr>
+        <tr><td><b>Total (realtime)</b></td><td><b>≈ ₹1.20</b></td><td>2-min call ≈ ₹2.40</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script>
+// ── Voice options shared list (also used to populate Settings voice dropdown)
+const VOICES = {
+  female: ['Aoede','Achernar','Autonoe','Callirrhoe','Despina','Erinome','Gacrux','Kore','Laomedeia','Leda','Pulcherrima','Sulafat','Vindemiatrix','Zephyr'],
+  male: ['Achird','Algenib','Algieba','Alnilam','Charon','Enceladus','Fenrir','Iapetus','Orus','Perseus','Puck','Rasalgethi','Sadachbia','Sadaltager','Schedar','Umbriel','Zubenelgenubi']
+};
+const ALL_TOOLS = ['check_availability','book_appointment','end_call','transfer_to_human','send_sms_confirmation','lookup_contact','remember_details','book_calcom','cancel_calcom'];
+
+// Populate Settings voice select
+(function(){
+  const sel = document.getElementById('s-GEMINI_TTS_VOICE');
+  const fGroup = document.createElement('optgroup'); fGroup.label = 'Female';
+  VOICES.female.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;fGroup.appendChild(o);});
+  const mGroup = document.createElement('optgroup'); mGroup.label = 'Male';
+  VOICES.male.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;mGroup.appendChild(o);});
+  sel.appendChild(fGroup); sel.appendChild(mGroup);
+  // Populate tool toggles
+  const tg = document.getElementById('tool-toggles');
+  ALL_TOOLS.forEach(t=>{tg.insertAdjacentHTML('beforeend',`<label><input type="checkbox" data-tool="${t}" checked/> ${t}</label>`);});
+})();
+
+// ── Core
+const $ = id => document.getElementById(id);
+const api = (p, opts) => fetch(p, opts).then(async r => { const t = await r.text(); try { return JSON.parse(t); } catch { return t; } });
+const apiPost = (p, body) => fetch(p, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+const apiPut  = (p, body) => fetch(p, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+const apiPatch= (p, body) => fetch(p, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+const apiDel  = p => fetch(p, {method:'DELETE'}).then(r=>r.json());
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg, type='ok'){
+  const t=document.createElement('div');
+  t.className='toast '+(type==='err'?'err':type==='warn'?'warn':'');
+  t.textContent=msg;
+  $('toasts').appendChild(t);
+  setTimeout(()=>t.remove(),3500);
+}
+function togglePw(id){const el=$(id); el.type=el.type==='password'?'text':'password';}
+function switchTab(name){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', p.id==='panel-'+name));
+  if(name==='stats') loadStats();
+  if(name==='single'||name==='batch'||name==='campaigns'||name==='agents') loadAgentProfiles();
+  if(name==='campaigns') loadCampaigns();
+  if(name==='agents') loadAgentProfiles();
+  if(name==='prompt') loadPrompt();
+  if(name==='appointments') loadAppointments();
+  if(name==='calls') loadCalls(1);
+  if(name==='crm') loadCRM();
+  if(name==='settings') loadSettings();
+  if(name==='logs') loadLogs();
+}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
+
+// ── Charts
+const _charts = {};
+function _mkChart(id, type, data, options={}){
+  const ctx = $(id).getContext('2d');
+  if(_charts[id]) _charts[id].destroy();
+  Chart.defaults.color = '#aaa';
+  Chart.defaults.borderColor = '#252525';
+  _charts[id] = new Chart(ctx, {type, data, options:{responsive:true,maintainAspectRatio:false,...options}});
+}
+function _renderCharts(d){
+  const COLORS = ['#00ff88','#00ccff','#ff4d4d','#ffaa00','#aa00ff','#5a5a5a','#ff66cc','#66ff99'];
+  // outcomes donut
+  const oc = d.outcomes || {};
+  _mkChart('chart-outcomes','doughnut',{
+    labels:Object.keys(oc),
+    datasets:[{data:Object.values(oc),backgroundColor:COLORS,borderWidth:0}]
+  },{plugins:{title:{display:true,text:'Outcomes',color:'#00ccff'}, legend:{position:'right'}}});
+  // timeline line
+  const tl = d.timeline || [];
+  _mkChart('chart-timeline','line',{
+    labels:tl.map(p=>p.date.slice(5)),
+    datasets:[{label:'Calls / day',data:tl.map(p=>p.count),borderColor:'#00ff88',backgroundColor:'rgba(0,255,136,.1)',tension:.3,fill:true}]
+  },{plugins:{title:{display:true,text:'14-Day Timeline',color:'#00ccff'}}});
+  // duration bar
+  const db = d.duration_by_outcome || {};
+  _mkChart('chart-duration','bar',{
+    labels:Object.keys(db),
+    datasets:[{label:'Avg duration (s)',data:Object.values(db).map(v=>Math.round(v)),backgroundColor:'#00ccff'}]
+  },{plugins:{title:{display:true,text:'Avg Duration by Outcome',color:'#00ccff'}}});
+}
+
+// ── Stats + live config
+async function loadStats(){
+  try{
+    const d = await api('/api/stats');
+    $('kpi-grid').innerHTML = `
+      <div class="kpi"><div class="label">Total Calls</div><div class="val">${d.total_calls||0}</div></div>
+      <div class="kpi"><div class="label">Booked</div><div class="val">${d.booked||0}</div></div>
+      <div class="kpi"><div class="label">Not Interested</div><div class="val">${d.not_interested||0}</div></div>
+      <div class="kpi"><div class="label">Booking Rate</div><div class="val">${d.booking_rate_percent||0}%</div></div>
+      <div class="kpi"><div class="label">Avg Duration</div><div class="val">${Math.round(d.avg_duration_seconds||0)}s</div></div>
+    `;
+    _renderCharts(d);
+    loadLiveConfig();
+  }catch(e){ console.error(e); }
+}
+async function loadLiveConfig(){
+  try{
+    const s = await api('/api/settings');
+    const showKeys = ['LIVEKIT_URL','GEMINI_MODEL','GEMINI_TTS_VOICE','VOBIZ_SIP_DOMAIN','OUTBOUND_TRUNK_ID','SUPABASE_URL'];
+    const wrap = $('live-config'); wrap.innerHTML='';
+    showKeys.forEach(k=>{
+      const v = s[k]; if(!v) return;
+      const ok = v.configured;
+      wrap.insertAdjacentHTML('beforeend', `<span class="chip ${ok?'ok':'miss'}">${k}: ${ok?(v.value||'✓ set'):'✗ not set'}</span>`);
+    });
+    $('hdr-cfg').textContent = (s.GEMINI_MODEL?.value||'—') + ' · ' + (s.GEMINI_TTS_VOICE?.value||'—');
+  }catch(e){}
+}
+
+// ── Single call form
+$('f-use-prompt').addEventListener('change', e => $('f-prompt-wrap').style.display = e.target.checked?'block':'none');
+$('call-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = {
+    phone: $('f-phone').value.trim(),
+    lead_name: $('f-lead').value || 'there',
+    business_name: $('f-biz').value || 'our company',
+    service_type: $('f-svc').value || 'our service',
+    agent_profile_id: $('f-agent-profile').value || null,
+    system_prompt: $('f-use-prompt').checked ? $('f-prompt').value : null,
+  };
+  $('call-result').textContent = 'Dispatching…';
+  const r = await fetch('/api/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d = await r.json();
+  if(r.ok){ toast('Call dispatched'); $('call-result').textContent = `✓ ${d.status} · room ${d.room}`; }
+  else   { toast(d.detail||'Failed','err'); $('call-result').textContent = '✗ '+(d.detail||'failed'); }
+});
+
+// ── Batch CSV
+let batchRows = [];
+function parseCSVText(text){
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  if(!lines.length) return [];
+  const headers = lines[0].split(',').map(s=>s.trim().toLowerCase());
+  return lines.slice(1).map(line=>{
+    const cells = line.split(',').map(s=>s.trim());
+    const obj = {};
+    headers.forEach((h,i)=>obj[h]=cells[i]||'');
+    return obj;
+  });
+}
+async function parseBatchCsv(){
+  const f = $('bc-file').files[0];
+  if(!f){ toast('Choose a CSV first','err'); return; }
+  const text = await f.text();
+  batchRows = parseCSVText(text).filter(r=>r.phone && r.phone.startsWith('+'));
+  if(!batchRows.length){ toast('No valid rows (phone must start with +)','err'); return; }
+  $('bc-preview').innerHTML = `<table><thead><tr><th>Phone</th><th>Lead</th><th>Business</th><th>Service</th></tr></thead><tbody>${
+    batchRows.slice(0,50).map(r=>`<tr><td>${esc(r.phone)}</td><td>${esc(r.lead_name||'')}</td><td>${esc(r.business_name||'')}</td><td>${esc(r.service_type||'')}</td></tr>`).join('')
+  }</tbody></table><div class="muted" style="margin-top:8px">${batchRows.length} contacts ready</div>`;
+  $('bc-start').disabled = false;
+}
+async function startBatch(){
+  if(!batchRows.length) return;
+  $('bc-start').disabled = true;
+  $('bc-progress-wrap').style.display='block';
+  const delay = parseInt($('bc-delay').value)||3;
+  const profile = $('bc-agent-profile').value || null;
+  let done = 0, ok = 0, fail = 0;
+  for(const r of batchRows){
+    const body = {phone:r.phone, lead_name:r.lead_name||'there', business_name:r.business_name||'our company', service_type:r.service_type||'our service', agent_profile_id:profile};
+    try{
+      const resp = await fetch('/api/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(resp.ok) ok++; else fail++;
+    }catch(e){ fail++; }
+    done++;
+    $('bc-progress').style.width = (done/batchRows.length*100)+'%';
+    $('bc-status').textContent = `${done}/${batchRows.length} · ✓${ok} ✗${fail}`;
+    if(done<batchRows.length) await new Promise(r=>setTimeout(r,delay*1000));
+  }
+  toast(`Batch done — ${ok} dispatched, ${fail} failed`);
+  $('bc-start').disabled = false;
+}
+
+// ── Campaigns
+let campRows = [];
+$('camp-use-prompt').addEventListener('change', e => $('camp-prompt-wrap').style.display = e.target.checked?'block':'none');
+async function parseCampaignCsv(){
+  const f = $('camp-file').files[0];
+  if(!f){ toast('Choose a CSV','err'); return; }
+  const text = await f.text();
+  campRows = parseCSVText(text).filter(r=>r.phone && r.phone.startsWith('+'));
+  $('camp-preview').innerHTML = `<div class="muted">${campRows.length} contacts loaded</div>`;
+}
+async function createCampaign(){
+  const name = $('camp-name').value.trim();
+  if(!name){ toast('Name required','err'); return; }
+  if(!campRows.length){ toast('Parse a CSV first','err'); return; }
+  const body = {
+    name, contacts: campRows,
+    schedule_type: $('camp-schedule').value,
+    schedule_time: $('camp-time').value,
+    call_delay_seconds: parseInt($('camp-delay').value)||3,
+    agent_profile_id: $('camp-agent-profile').value || null,
+    system_prompt: $('camp-use-prompt').checked ? $('camp-prompt').value : null,
+  };
+  const r = await fetch('/api/campaigns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d = await r.json();
+  if(r.ok){ toast('Campaign created'); $('camp-status').textContent = `✓ ${d.campaign_id}`; loadCampaigns(); }
+  else toast(d.detail||'Failed','err');
+}
+async function loadCampaigns(){
+  try{
+    const cs = await api('/api/campaigns');
+    if(!Array.isArray(cs)){ $('camp-list').innerHTML='<div class="muted">No campaigns</div>'; return; }
+    $('camp-list').innerHTML = cs.length?`<table>
+      <thead><tr><th>Name</th><th>Status</th><th>Schedule</th><th>Contacts</th><th>Dispatched</th><th>Last Run</th><th>Actions</th></tr></thead>
+      <tbody>${cs.map(c=>{
+        let n=0; try{n=JSON.parse(c.contacts_json||'[]').length;}catch{}
+        return `<tr>
+          <td>${esc(c.name)}</td>
+          <td><span class="badge ${c.status}">${c.status}</span></td>
+          <td>${c.schedule_type} ${c.schedule_type!=='once'?('@ '+(c.schedule_time||'')):''}</td>
+          <td>${n}</td>
+          <td>${c.total_dispatched||0} / ${c.total_failed||0} fail</td>
+          <td>${(c.last_run_at||'').slice(0,16)||'—'}</td>
+          <td>
+            <button class="btn" onclick="runCampaign('${c.id}','${esc(c.name)}')">▶ Run</button>
+            ${c.status==='active'?`<button class="btn warn" onclick="toggleCampaignStatus('${c.id}','paused')">⏸</button>`:''}
+            ${c.status==='paused'?`<button class="btn" onclick="toggleCampaignStatus('${c.id}','active')">▶</button>`:''}
+            <button class="btn danger" onclick="deleteCampaign('${c.id}','${esc(c.name)}')">🗑</button>
+          </td>
+        </tr>`;
+      }).join('')}</tbody></table>`:'<div class="muted">No campaigns yet</div>';
+  }catch(e){}
+}
+window.runCampaign = async (id, name) => {
+  if(!confirm(`Run campaign "${name}" now?`)) return;
+  const r = await apiPost(`/api/campaigns/${id}/run`,{});
+  toast('Dispatching…'); loadCampaigns();
+};
+window.toggleCampaignStatus = async (id, status) => { await apiPatch(`/api/campaigns/${id}/status`,{status}); loadCampaigns(); };
+window.deleteCampaign = async (id, name) => {
+  if(!confirm(`Delete campaign "${name}"?`)) return;
+  await apiDel(`/api/campaigns/${id}`); toast('Deleted'); loadCampaigns();
+};
+
+// ── Agent profiles
+async function loadAgentProfiles(){
+  try{
+    const raw = await api('/api/agent-profiles');
+    const profiles = Array.isArray(raw) ? raw : [];
+    // populate dropdowns
+    ['f-agent-profile','bc-agent-profile','camp-agent-profile'].forEach(id=>{
+      const sel = $(id); if(!sel) return;
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">— default —</option>' + profiles.map(p=>`<option value="${p.id}">${esc(p.name)}${p.is_default?' ★':''}</option>`).join('');
+      sel.value = cur;
+    });
+    // table
+    $('ap-list').innerHTML = profiles.length?`<table>
+      <thead><tr><th>Name</th><th>Voice</th><th>Model</th><th>Default</th><th>Actions</th></tr></thead>
+      <tbody>${profiles.map(p=>`<tr>
+        <td>${esc(p.name)}</td><td>${esc(p.voice)}</td><td>${esc(p.model)}</td>
+        <td>${p.is_default?'★':''}</td>
+        <td>
+          <button class="btn secondary" onclick="editAgentProfile('${p.id}')">Edit</button>
+          ${!p.is_default?`<button class="btn warn" onclick="setDefaultAgentProfile('${p.id}','${esc(p.name)}')">★ Default</button>`:''}
+          <button class="btn danger" onclick="deleteAgentProfile('${p.id}','${esc(p.name)}')">🗑</button>
+        </td></tr>`).join('')}</tbody></table>`:'<div class="muted">No profiles. Run supabase_schema.sql if this is unexpected.</div>';
+  }catch(e){ $('ap-list').innerHTML='<div class="muted">Failed to load. Run supabase_schema.sql in Supabase.</div>'; }
+}
+window.saveAgentProfile = async () => {
+  const id = $('ap-id').value;
+  const body = {
+    name: $('ap-name').value.trim(),
+    voice: $('ap-voice').value,
+    model: $('ap-model').value,
+    system_prompt: $('ap-prompt').value || null,
+    enabled_tools: $('ap-tools').value || '[]',
+    is_default: $('ap-default').checked,
+  };
+  if(!body.name){ toast('Name required','err'); return; }
+  let r;
+  if(id) r = await apiPut(`/api/agent-profiles/${id}`, body);
+  else   r = await apiPost('/api/agent-profiles', body);
+  toast(id?'Updated':'Created'); resetAgentForm(); loadAgentProfiles();
+};
+window.editAgentProfile = async (id) => {
+  const p = await api(`/api/agent-profiles/${id}`);
+  $('ap-id').value = p.id; $('ap-name').value = p.name;
+  $('ap-voice').value = p.voice; $('ap-model').value = p.model;
+  $('ap-prompt').value = p.system_prompt||''; $('ap-tools').value = p.enabled_tools||'[]';
+  $('ap-default').checked = !!p.is_default;
+  window.scrollTo({top:0, behavior:'smooth'});
+};
+window.deleteAgentProfile = async (id,name) => {
+  if(!confirm(`Delete "${name}"?`)) return;
+  await apiDel(`/api/agent-profiles/${id}`); toast('Deleted'); loadAgentProfiles();
+};
+window.setDefaultAgentProfile = async (id,name) => {
+  await apiPost(`/api/agent-profiles/${id}/set-default`,{}); toast(`★ ${name} is default`); loadAgentProfiles();
+};
+window.resetAgentForm = () => {
+  $('ap-id').value=''; $('ap-name').value=''; $('ap-voice').value='Aoede';
+  $('ap-model').value='gemini-3.1-flash-live-preview'; $('ap-prompt').value='';
+  $('ap-tools').value='[]'; $('ap-default').checked=false;
+};
+
+// ── Prompt
+async function loadPrompt(){
+  const d = await api('/api/prompt');
+  $('prompt-text').value = d.prompt||'';
+  $('prompt-count').textContent = `${(d.prompt||'').length} chars · ${d.is_custom?'custom':'default'}`;
+}
+$('prompt-text').addEventListener('input', e => $('prompt-count').textContent = `${e.target.value.length} chars`);
+window.savePrompt = async () => { await apiPost('/api/prompt',{prompt:$('prompt-text').value}); toast('Saved'); loadPrompt(); };
+window.resetPrompt = async () => { if(!confirm('Reset to default?')) return; await apiDel('/api/prompt'); toast('Reset'); loadPrompt(); };
+
+// ── Appointments
+$('apt-filter').addEventListener('change', loadAppointments);
+async function loadAppointments(){
+  const d = $('apt-filter').value;
+  const url = d?`/api/appointments?date=${d}`:'/api/appointments';
+  const rows = await api(url);
+  $('apt-table').innerHTML = (rows&&rows.length)?`<table>
+    <thead><tr><th>Date</th><th>Time</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td>${esc(r.date)}</td><td>${esc(r.time)}</td><td>${esc(r.name)}</td>
+      <td>${esc(r.phone)}</td><td>${esc(r.service)}</td>
+      <td><span class="badge ${r.status==='booked'?'booked':'wrong_number'}">${r.status}</span></td>
+      <td>${r.status==='booked'?`<button class="btn danger" onclick="cancelAppointment('${r.id}')">Cancel</button>`:''}</td>
+    </tr>`).join('')}</tbody></table>`:'<div class="muted">No appointments</div>';
+}
+window.cancelAppointment = async (id) => {
+  if(!confirm('Cancel?')) return;
+  await apiDel(`/api/appointments/${id}`); toast('Cancelled'); loadAppointments();
+};
+
+// ── Call logs
+let callPage = 1;
+async function loadCalls(page=1){
+  callPage = page;
+  $('calls-page').textContent = `Page ${page}`;
+  const rows = await api(`/api/calls?page=${page}&limit=20`);
+  $('calls-table').innerHTML = (rows&&rows.length)?`<table>
+    <thead><tr><th>When</th><th>Phone</th><th>Lead</th><th>Outcome</th><th>Reason</th><th>Dur</th><th>Recording</th><th>Notes</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td>${(r.timestamp||'').slice(0,16)}</td>
+      <td>${esc(r.phone_number)}</td><td>${esc(r.lead_name||'')}</td>
+      <td><span class="badge ${r.outcome||'wrong_number'}">${esc(r.outcome||'?')}</span></td>
+      <td>${esc(r.reason||'')}</td>
+      <td>${r.duration_seconds||0}s</td>
+      <td>${r.recording_url?`<a href="${esc(r.recording_url)}" target="_blank" style="color:var(--accent2)">▶</a>`:'—'}</td>
+      <td><input class="notes-input" data-call="${r.id}" value="${esc(r.notes||'')}" onblur="saveNotes('${r.id}', this.value)"/></td>
+    </tr>`).join('')}</tbody></table>`:'<div class="muted">No calls yet</div>';
+}
+function changePage(d){ const p = Math.max(1, callPage+d); loadCalls(p); }
+window.saveNotes = async (id, notes) => { await apiPatch(`/api/calls/${id}/notes`,{notes}); toast('Notes saved'); };
+
+// ── CRM
+async function loadCRM(){
+  const d = await api('/api/crm');
+  const rows = (d&&d.data)||[];
+  $('crm-table').innerHTML = rows.length?`<table>
+    <thead><tr><th>Phone</th><th>Lead</th><th>Total</th><th>Booked</th><th>Last Outcome</th><th>Last Call</th></tr></thead>
+    <tbody>${rows.map(c=>`<tr style="cursor:pointer" onclick="loadContactDetail('${esc(c.phone_number)}')">
+      <td>${esc(c.phone_number)}</td><td>${esc(c.lead_name||'')}</td>
+      <td>${c.total_calls}</td><td>${c.booked}</td>
+      <td><span class="badge ${c.last_outcome||'wrong_number'}">${esc(c.last_outcome||'?')}</span></td>
+      <td>${(c.last_call||'').slice(0,16)}</td>
+    </tr>`).join('')}</tbody></table>`:'<div class="muted">No contacts yet</div>';
+}
+window.loadContactDetail = async (phone) => {
+  const d = await api(`/api/crm/calls?phone=${encodeURIComponent(phone)}`);
+  $('crm-detail-title').textContent = `Contact: ${phone}`;
+  const rows = (d&&d.data)||[];
+  $('crm-detail').innerHTML = rows.length?`<table>
+    <thead><tr><th>When</th><th>Outcome</th><th>Reason</th><th>Dur</th><th>Notes</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${(r.timestamp||'').slice(0,16)}</td>
+      <td><span class="badge ${r.outcome||'wrong_number'}">${esc(r.outcome||'?')}</span></td>
+      <td>${esc(r.reason||'')}</td><td>${r.duration_seconds||0}s</td>
+      <td>${esc(r.notes||'')}</td></tr>`).join('')}</tbody></table>`:'<div class="muted">No calls</div>';
+  $('crm-modal').classList.add('show');
+};
+function closeContactDetail(){ $('crm-modal').classList.remove('show'); }
+
+// ── Settings
+async function loadSettings(){
+  const s = await api('/api/settings');
+  Object.keys(s).forEach(k=>{
+    const el = $('s-'+k); const badge = $('b-'+k);
+    if(el && s[k].value!==undefined) el.value = s[k].value || '';
+    if(badge) badge.innerHTML = s[k].configured?'<span class="chip ok">configured</span>':'';
+  });
+  // tool toggles
+  try{
+    const enabled = JSON.parse(s.ENABLED_TOOLS?.value||'[]');
+    document.querySelectorAll('#tool-toggles input').forEach(el=>{
+      el.checked = enabled.length===0 || enabled.includes(el.dataset.tool);
+    });
+  }catch{}
+}
+async function saveGroup(keys){
+  const settings = {};
+  keys.forEach(k=>{ const v = $('s-'+k).value; if(v) settings[k]=v; });
+  await apiPost('/api/settings',{settings}); toast(`Saved ${keys.length} keys`); loadSettings(); loadLiveConfig();
+}
+window.createSIPTrunk = async () => {
+  if(!confirm('Create SIP trunk in LiveKit?')) return;
+  const r = await fetch('/api/setup/trunk',{method:'POST'});
+  const d = await r.json();
+  if(r.ok){ toast(`Trunk created: ${d.trunk_id}`); loadSettings(); }
+  else toast(d.detail||'Failed','err');
+};
+window.saveToolToggles = async () => {
+  const enabled = [];
+  document.querySelectorAll('#tool-toggles input').forEach(el=>{ if(el.checked) enabled.push(el.dataset.tool); });
+  await apiPost('/api/settings',{settings:{ENABLED_TOOLS: JSON.stringify(enabled)}});
+  toast('Tools saved');
+};
+
+// ── Logs
+let logsPaused = false, logsTimer = null;
+async function loadLogs(){
+  if(logsPaused) return;
+  const lvl = $('lg-level').value, src = $('lg-source').value;
+  const params = new URLSearchParams({limit:200});
+  if(lvl) params.set('level',lvl); if(src) params.set('source',src);
+  const rows = await api('/api/logs?'+params);
+  $('logs-list').innerHTML = (rows&&rows.length)?rows.map(r=>`<div class="log-line ${r.level}">
+    <span class="ts">${(r.timestamp||'').slice(11,19)}</span>
+    <span class="src">[${esc(r.source)}]</span>
+    ${esc(r.message)}${r.detail?' · '+esc(r.detail).slice(0,200):''}
+  </div>`).join(''):'<div class="muted" style="padding:12px">No logs</div>';
+}
+function toggleLogsPause(){ logsPaused = !logsPaused; $('lg-pause').textContent = logsPaused?'▶ Resume':'⏸ Pause'; }
+async function clearLogs(){ if(!confirm('Clear all logs?')) return; await apiDel('/api/logs'); toast('Cleared'); loadLogs(); }
+function scheduleLogsRefresh(){ if(logsTimer) clearInterval(logsTimer); logsTimer = setInterval(loadLogs, 5000); }
+
+// ── Init
+function init(){
+  loadStats();
+  loadAgentProfiles();
+  setInterval(loadStats, 10000);
+  scheduleLogsRefresh();
+}
+document.addEventListener('DOMContentLoaded', init);
+</script>
+
+</body>
+</html>
